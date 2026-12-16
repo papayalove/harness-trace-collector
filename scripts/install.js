@@ -368,8 +368,7 @@ function agents() {
           ["plugins", "enable", "openclaw-collector", "--accept-capabilities"],
           payloadRoot,
           true,
-          300_000,
-          "\r\n"
+          300_000
         );
         if (!enabled.ok) {
           logOpenclawManualSteps(log, { configFile: file, pluginPath: plugin, failedAt: "enable" });
@@ -472,15 +471,16 @@ function pickWindowsCommand(lines) {
   return null;
 }
 
-function run(cmd, args, cwd, optional, timeoutMs, stdinInput) {
+function run(cmd, args, cwd, optional, timeoutMs) {
   const resolved = resolveCommand(cmd) || { command: cmd, shell: false };
   const result = spawnSync(resolved.command, args, {
     cwd,
     encoding: "utf8",
-    input: stdinInput ?? "",
-    windowsHide: true,
     timeout: timeoutMs ?? 120_000,
     shell: resolved.shell,
+    // 共用当前终端。隐藏子进程时，Windows 会给 node 命令再弹一个空白窗口。
+    windowsHide: false,
+    stdio: "inherit",
   });
   const out = {
     ok: result.status === 0,

@@ -6,7 +6,7 @@
     "trace-collector-install": "./scripts/install.js"
   },
   "scripts": {
-    "prepare": "node scripts/prepare.js",
+    "build-payload": "node scripts/prepare.js",
     "test": "node --test scripts/install.test.js scripts/setup-config.test.js scripts/prompt-agents.test.js"
   },
   "engines": {

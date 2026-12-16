@@ -1,5 +1,9 @@
 "use strict";
 
+// 不要把这个脚本注册成 npm 的 prepare / install / prepack / build。
+// npm 安装 github: 仓库时会在临时目录里再跑一次这些脚本；在 Windows 上这次安装会继承 --global，
+// 把全局包接成临时目录的链接，随后临时目录被删掉，scripts/install.js 就没了。
+
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");

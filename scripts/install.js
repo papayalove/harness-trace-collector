@@ -43,7 +43,7 @@ async function main() {
   if (!fs.existsSync(path.join(payloadRoot, ".codex-plugin", "plugin.json"))) {
     configureColor(process.stderr);
     console.error(heading(pkg));
-    console.error(hint("payload 未就绪：在源码目录执行 npm run prepare。"));
+    console.error(hint("payload 未就绪：在源码目录执行 npm run build-payload。"));
     process.exit(1);
   }
   if (fromPostinstall && (!process.stdin.isTTY || !process.stdout.isTTY)) {

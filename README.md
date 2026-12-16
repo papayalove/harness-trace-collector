@@ -3,7 +3,7 @@
 从 GitHub 把轨迹数据采集插件装到本机。包里带钩子和四套 `collector`。全局安装时，脚本只给本机已经有命令的 agent 注册。
 
 ```bash
-npm install -g github:papayalove/harness-trace-collector --allow-scripts=github:papayalove/harness-trace-collector
+npm install -g github:papayalove/harness-trace-collector
 ```
 
 仓库地址：https://github.com/papayalove/harness-trace-collector
@@ -19,7 +19,7 @@ trace-collector-install
 在这个仓库里本地开发时：
 
 ```bash
-npm run prepare
+npm run build-payload
 node scripts/install.js
 ```
 

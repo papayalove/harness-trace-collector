@@ -8,9 +8,13 @@ npm install -g github:papayalove/harness-trace-collector --allow-scripts=github:
 
 仓库地址：https://github.com/papayalove/harness-trace-collector
 
-安装脚本会在终端里询问要注册哪些 Agent，并填写账号。没有安装对应命令的 Agent 会跳过。已经有的 `~/.trace-collector/config.json` 不会整份覆盖。文件不存在时，用 `config.example.json` 复制一份。安装脚本不会改环境变量。
+`npm install` 只把包装到本机。装完后在终端执行：
 
-若安装时提示脚本未放行，装完后在终端执行 `trace-collector-install`。
+```bash
+trace-collector-install
+```
+
+安装脚本会询问要注册哪些 Agent，并填写账号。没有安装对应命令的 Agent 会跳过。已经有的 `~/.trace-collector/config.json` 不会整份覆盖。文件不存在时，用 `config.example.json` 复制一份。安装脚本不会改环境变量。
 
 在这个仓库里本地开发时：
 

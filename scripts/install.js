@@ -46,6 +46,11 @@ async function main() {
     console.error(hint("payload 未就绪：在源码目录执行 npm run prepare。"));
     process.exit(1);
   }
+  if (fromPostinstall && (!process.stdin.isTTY || !process.stdout.isTTY)) {
+    console.error(heading(pkg));
+    console.error("安装包已就绪。请在终端执行 trace-collector-install 完成注册。");
+    finish(0);
+  }
   prepareBinaries(payloadRoot, process.platform, process.arch);
   const notes = [];
   console.log(heading(pkg));

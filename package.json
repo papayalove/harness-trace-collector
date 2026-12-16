@@ -1,0 +1,21 @@
+{
+  "name": "trace-collector",
+  "version": "0.2.6",
+  "description": "轨迹数据采集插件",
+  "bin": {
+    "trace-collector-install": "./scripts/install.js"
+  },
+  "scripts": {
+    "prepare": "node scripts/prepare.js",
+    "postinstall": "node scripts/install.js --from-postinstall",
+    "test": "node --test scripts/install.test.js scripts/setup-config.test.js scripts/prompt-agents.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "scripts",
+    "payload",
+    "README.md"
+  ]
+}

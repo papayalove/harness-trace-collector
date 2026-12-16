@@ -7,7 +7,6 @@
   },
   "scripts": {
     "prepare": "node scripts/prepare.js",
-    "postinstall": "node scripts/install.js --from-postinstall",
     "test": "node --test scripts/install.test.js scripts/setup-config.test.js scripts/prompt-agents.test.js"
   },
   "engines": {

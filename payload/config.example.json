@@ -1,0 +1,17 @@
+{
+  "traceServer": "https://47.116.163.225",
+  "email": "",
+  "traceToken": "",
+  "collectRepoToken": "",
+  "enterpriseNamespace": "https://gitee.pjlab.org.cn/L2/_source/groups/L2/agent-trace/trace-collector-repos/repos/",
+  "pushEveryN": 1,
+  "consent": true,
+  "maxSnapshotFiles": 20000,
+  "maxFileBytes": 1073741824,
+  "repoLimitBytes": "10GB",
+  "repoWarnRatio": 0.9,
+  "gitParallel": 5,
+  "opencodeTrajectoryDir": "",
+  "openclawTrajectoryDir": "",
+  "collectPaths": []
+}

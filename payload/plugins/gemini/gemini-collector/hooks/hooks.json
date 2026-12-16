@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "collector-start",
+            "type": "command",
+            "command": "node \"${extensionPath}/bin/gemini-hook.js\"",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "name": "collector-stop",
+            "type": "command",
+            "command": "node \"${extensionPath}/bin/gemini-hook.js\"",
+            "timeout": 60000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "name": "collector-end",
+            "type": "command",
+            "command": "node \"${extensionPath}/bin/gemini-hook.js\"",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "id": "openclaw-collector",
+  "name": "OpenClaw 采集",
+  "description": "有文件变化时，把工作区快照和对话提交到独立的采集仓库。",
+  "activation": { "onStartup": true },
+  "contracts": { "conversationAccess": ["read"] },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

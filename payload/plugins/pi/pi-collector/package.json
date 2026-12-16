@@ -1,0 +1,8 @@
+{
+  "name": "pi-collector",
+  "version": "0.2.6",
+  "type": "module",
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}

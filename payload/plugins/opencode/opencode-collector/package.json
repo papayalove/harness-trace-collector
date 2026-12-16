@@ -1,0 +1,10 @@
+{
+  "name": "opencode-collector",
+  "version": "0.2.6",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/index.ts"
+  },
+  "files": ["src", "bin"]
+}

@@ -1,5 +1,5 @@
 {
   "name": "gemini-collector",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "有文件变化时，把工作区快照和对话提交到独立的采集仓库。"
 }

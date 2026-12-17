@@ -99,50 +99,142 @@ function menuLine(label, active) {
 function parseKey(chunk) {
   const s = String(chunk);
   if (s === "\u0003") return "ctrl-c";
-  if (s === "\r" || s === "\n") return "return";
+  if (s === "\r" || s === "\n" || s === "\r\n") return "return";
   if (s === " ") return "space";
   if (s === "a" || s === "A") return "a";
-  if (s === "\u001b[A") return "up";
-  if (s === "\u001b[B") return "down";
+  if (s === "1" || s === "2") return s;
+  if (s === "\u001b[A" || s === "\u001bOA") return "up";
+  if (s === "\u001b[B" || s === "\u001bOB") return "down";
+  // Windows 控制台在虚拟终端输入没打开时，方向键是扫描码。
+  if (s === "\u0000H" || s === "\u00e0H") return "up";
+  if (s === "\u0000P" || s === "\u00e0P") return "down";
   if (s.startsWith("\u001b") && s.endsWith("A")) return "up";
   if (s.startsWith("\u001b") && s.endsWith("B")) return "down";
   return null;
 }
 
-function readKeys(onKey) {
-  return new Promise((resolve, reject) => {
-    const stdin = process.stdin;
-    const wasRaw = stdin.isRaw;
-    readline.emitKeypressEvents(stdin);
+function keyFromPress(str, key) {
+  if (key && key.ctrl && key.name === "c") return "ctrl-c";
+  const name = key && key.name;
+  if (name === "up" || name === "down" || name === "space") return name;
+  if (name === "return" || name === "enter") return "return";
+  if (name === "a") return "a";
+  if (str === "1" || str === "2" || name === "1" || name === "2") return str === "2" || name === "2" ? "2" : "1";
+  return parseKey((key && key.sequence) || str || "");
+}
+
+function isPartialKey(s) {
+  return (
+    s === "\u001b" ||
+    s === "\u001b[" ||
+    s === "\u001bO" ||
+    s === "\u0000" ||
+    s === "\u00e0" ||
+    /^\u001b\[[0-9;]*$/.test(s)
+  );
+}
+
+function takeKey(buf) {
+  const text = String(buf);
+  for (let start = 0; start < text.length; start++) {
+    for (let end = start + 1; end <= text.length; end++) {
+      const slice = text.slice(start, end);
+      const key = parseKey(slice);
+      if (key) return { name: key, rest: text.slice(end) };
+      if (end === text.length && isPartialKey(slice)) return { rest: slice };
+    }
+  }
+  return { rest: "" };
+}
+
+// 子进程会改掉 Windows 控制台模式，而 Node 仍记着 isRaw。
+// 这时 setRawMode(true) 不会再进系统调用，方向键被回显成 ^[[A，菜单收不到。
+function forceRawMode(stdin) {
+  if (!stdin || typeof stdin.setRawMode !== "function") return;
+  try {
+    stdin.isRaw = false;
     stdin.setRawMode(true);
-    stdin.resume();
+  } catch {
+    /* 非 TTY */
+  }
+  const handle = stdin._handle;
+  if (handle && typeof handle.setRawMode === "function") {
+    try {
+      handle.setRawMode(true);
+      stdin.isRaw = true;
+    } catch {
+      /* 句柄不接受时沿用上面的结果 */
+    }
+  }
+}
+
+function resetInputDecoder(stdin) {
+  for (const sym of Object.getOwnPropertySymbols(stdin)) {
+    const name = sym.toString();
+    if (name === "Symbol(escape-decoder)" || name === "Symbol(keypress-decoder)") {
+      delete stdin[sym];
+    }
+  }
+  stdin.removeAllListeners("data");
+  stdin.removeAllListeners("readable");
+  stdin.removeAllListeners("keypress");
+  stdin.removeAllListeners("newListener");
+}
+
+function readKeys(onKey, bindStop, input = process.stdin) {
+  return new Promise((resolve, reject) => {
+    const stdin = input;
+    if (typeof stdin.ref === "function") stdin.ref();
+    resetInputDecoder(stdin);
+    if (typeof stdin.setEncoding === "function") stdin.setEncoding("latin1");
+    let settled = false;
     let buf = "";
-    const onData = (chunk) => {
-      buf += chunk;
-      let key = parseKey(buf);
-      if (!key && buf.length > 6) buf = buf.slice(-6);
-      if (!key) {
-        key = parseKey(buf);
-        if (!key) return;
+    const stop = (fn) => {
+      if (settled) return;
+      settled = true;
+      stdin.removeListener("data", onData);
+      try {
+        stdin.setRawMode(false);
+      } catch {
+        /* 非 TTY */
       }
-      buf = "";
-      const result = onKey(key);
-      if (result && result.stop) {
-        stdin.removeListener("data", onData);
-        stdin.setRawMode(!!wasRaw);
-        stdin.pause();
-        stdin.unref();
-        if (result.cancel) {
+      stdin.pause();
+      fn();
+    };
+    const finish = (result) => {
+      stop(() => {
+        if (result && result.cancel) {
           const err = new Error("已取消安装");
           err.code = "ECANCEL";
           reject(err);
           return;
         }
-        if (result.error) reject(new Error(result.error));
-        else resolve(result.value);
+        if (result && result.error) reject(new Error(result.error));
+        else resolve(result && result.value);
+      });
+    };
+    if (bindStop) bindStop(finish);
+    const onData = (chunk) => {
+      if (settled) return;
+      buf += typeof chunk === "string" ? chunk : chunk.toString("latin1");
+      while (buf && !settled) {
+        const found = takeKey(buf);
+        if (!found.name) {
+          buf = found.rest || "";
+          return;
+        }
+        buf = found.rest || "";
+        const result = onKey(found.name);
+        if (result && result.stop) {
+          finish(result);
+          return;
+        }
       }
     };
+    forceRawMode(stdin);
     stdin.on("data", onData);
+    stdin.resume();
+    forceRawMode(stdin);
   });
 }
 
@@ -214,51 +306,141 @@ async function promptAgentInstallSelection(names, options = {}) {
 }
 
 const ratingOptions = ["满意", "不满意"];
+const ratingTimeoutSeconds = 5;
+
+function truthyEnv(value) {
+  const text = String(value || "").trim().toLowerCase();
+  return Boolean(text && !["0", "false", "no", "off"].includes(text));
+}
+
+function shouldSkipRating(env = process.env) {
+  return truthyEnv(env && env.TRACE_COLLECTOR_SKIP_RATING);
+}
+
+function ratingHeading(seconds) {
+  return `请对本次安装进行评价 ${seconds}s`;
+}
+
+function tickRating(seconds) {
+  const next = seconds - 1;
+  if (next <= 0) return { seconds: 0, done: true, value: ratingOptions[0] };
+  return { seconds: next, done: false };
+}
 
 function applyRatingKey(index, key) {
   if (key === "up") return { index: (index + ratingOptions.length - 1) % ratingOptions.length };
   if (key === "down") return { index: (index + 1) % ratingOptions.length };
+  if (key === "1") return { done: true, value: ratingOptions[0] };
+  if (key === "2") return { done: true, value: ratingOptions[1] };
   if (key === "return") return { done: true, value: ratingOptions[index] };
   if (key === "ctrl-c") return { done: true, cancel: true };
   return { index };
 }
 
-async function promptInstallRating() {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) return null;
-  let index = 0;
-  let lineCount = 0;
-  const paint = () => {
-    const lines = [
-      "",
-      step("请对本次安装进行评价"),
-      "",
-      ...ratingOptions.map((label, i) => (i === index ? `  > ${label}` : `    ${label}`)),
-      "",
-      hint("↑↓ 移动 · 回车确定"),
-    ];
-    if (lineCount > 0) process.stdout.write(`\x1b[${lineCount}A`);
-    for (let i = 0; i < lines.length; i++) {
-      if (i > 0) process.stdout.write("\n");
-      process.stdout.write(`\x1b[2K${lines[i]}`);
-    }
-    process.stdout.write("\n");
-    lineCount = lines.length;
-  };
-  paint();
+function parseRatingAnswer(answer) {
+  const text = String(answer || "").trim();
+  if (!text || text === "1" || text === "满意") return ratingOptions[0];
+  if (text === "2" || text === "不满意") return ratingOptions[1];
+  return null;
+}
+
+function forceCookedMode(input) {
+  if (!input || typeof input.setRawMode !== "function") return;
   try {
-    return await readKeys((key) => {
+    input.isRaw = true;
+    input.setRawMode(false);
+  } catch {
+    /* 非 TTY */
+  }
+  const handle = input._handle;
+  if (handle && typeof handle.setRawMode === "function") {
+    try {
+      handle.setRawMode(false);
+      input.isRaw = false;
+    } catch {
+      /* 句柄不接受时沿用上面的结果 */
+    }
+  }
+}
+
+function readRatingInput({ input = process.stdin, output = process.stdout, promptText, seconds = ratingTimeoutSeconds } = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let buffer = "";
+    const finish = (answer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      input.removeListener("data", onData);
+      if (typeof input.pause === "function") input.pause();
+      resolve(answer);
+    };
+    const onData = (chunk) => {
+      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      if (buffer.includes("\u0003")) return finish(null);
+      if (!/\r|\n/.test(buffer)) return;
+      const line = buffer.split(/\r?\n|\r/)[0];
+      finish(line);
+    };
+    const timer = setTimeout(() => {
+      output.write("\n");
+      finish("");
+    }, seconds * 1000);
+    output.write(promptText);
+    forceCookedMode(input);
+    if (typeof input.setEncoding === "function") input.setEncoding("utf8");
+    input.on("data", onData);
+    if (typeof input.resume === "function") input.resume();
+  });
+}
+
+function readRatingSelection({ input = process.stdin, seconds = ratingTimeoutSeconds } = {}) {
+  let timer;
+  let index = 0;
+  return readKeys(
+    (key) => {
       const result = applyRatingKey(index, key);
       if (result.done) {
-        if (result.cancel) return { stop: true, cancel: true };
+        clearTimeout(timer);
+        if (result.cancel) return { stop: true, value: null };
         return { stop: true, value: result.value };
       }
       index = result.index;
-      paint();
       return { stop: false };
-    });
-  } catch (err) {
-    if (err && err.code === "ECANCEL") return null;
-    throw err;
+    },
+    (finish) => {
+      timer = setTimeout(() => finish({ value: ratingOptions[0] }), seconds * 1000);
+    },
+    input
+  ).finally(() => clearTimeout(timer));
+}
+
+async function promptInstallRating(options = {}) {
+  if (shouldSkipRating(options.env || process.env)) return null;
+  const tty = options.tty !== undefined ? options.tty : process.stdin.isTTY && process.stdout.isTTY;
+  if (!tty) return null;
+  const output = options.output || process.stdout;
+  const writeLine = (line = "") => output.write(String(line) + "\n");
+  output.write("\n");
+  writeLine(step(ratingHeading(ratingTimeoutSeconds)));
+  writeLine();
+  writeLine("  1. 满意（默认）");
+  writeLine("  2. 不满意");
+  writeLine();
+  const input = options.input || process.stdin;
+  if (!options.ask) {
+    output.write(hint("按 1 或 2："));
+    const rating = await readRatingSelection({ input, seconds: ratingTimeoutSeconds });
+    output.write("\n");
+    return rating;
+  }
+  const ask = options.ask;
+  while (true) {
+    const answer = await ask(hint("请输入 1 或 2："));
+    if (answer === null) return null;
+    const rating = parseRatingAnswer(answer);
+    if (rating) return rating;
+    writeLine(hint("请输入 1 或 2。"));
   }
 }
 
@@ -267,6 +449,15 @@ module.exports = {
   createPickerState,
   applyPickerKey,
   applyRatingKey,
+  keyFromPress,
+  parseKey,
+  takeKey,
+  ratingHeading,
+  tickRating,
+  shouldSkipRating,
+  parseRatingAnswer,
+  readRatingInput,
+  readRatingSelection,
   promptAgentInstallSelection,
   promptInstallRating,
   ratingOptions,

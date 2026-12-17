@@ -57,10 +57,11 @@
    # Mac（Intel）先执行：
    cp bin/collector-darwin-amd64 bin/collector
   ```
-3. 链接并启用插件。
+3. 若已装过旧版，先卸载再链接启用（更新时建议执行）。
   ```bat
+   openclaw plugins uninstall openclaw-collector --force
    openclaw plugins install --link D:\projects\ai\harness-addon-collector\plugins\openclaw\openclaw-collector --force --accept-capabilities
-   openclaw plugins enable openclaw-collector
+   openclaw plugins enable openclaw-collector --accept-capabilities
   ```
 4. 核对用户目录下的 `.openclaw\openclaw.json`。安装会写入 `plugins.load.paths` 和这个插件的条目。条目里要有 `enabled` 和 `hooks.allowConversationAccess`，否则采集不到对话正文。合并到已有的 `plugins.entries`，不要覆盖别的插件：
   ```json

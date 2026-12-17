@@ -10,7 +10,15 @@ const {
   patchClaudeHooks,
   shouldAutoInstall,
 } = require("./layout");
-const { parseJsonText, pickWindowsCommand, isCodexCacheActivateError, nextStepHints } = require("./install");
+const {
+  parseJsonText,
+  pickWindowsCommand,
+  shellCommandLine,
+  shouldStopCollector,
+  revealCommandOutput,
+  isCodexCacheActivateError,
+  nextStepHints,
+} = require("./install");
 const { heading, padLabels, agentStatus } = require("./ui");
 
 test("collector file follows the current platform", () => {
@@ -98,11 +106,61 @@ test("openclaw manual checklist marks the failed step", () => {
   assert.doesNotMatch(text, /\[请执行\] 2\. openclaw plugins install/);
 });
 
+test("only a collector locking the codex cache is stopped", () => {
+  const cache = "C:\\Users\\me\\.codex\\plugins\\cache\\codex-collector-local";
+  const pids = new Set([42]);
+  assert.equal(
+    shouldStopCollector({ pid: 7, path: cache + "\\codex-collector\\0.2.6\\bin\\collector.exe" }, cache, pids),
+    true
+  );
+  assert.equal(shouldStopCollector({ pid: 42, path: "" }, cache, pids), true);
+  assert.equal(
+    shouldStopCollector({ pid: 9, path: "C:\\other\\collector.exe" }, cache, pids),
+    false
+  );
+});
+
+test("only the last install attempt shows its error", () => {
+  const failed = { ok: false, stderr: "os error 5" };
+  assert.equal(revealCommandOutput(failed, { retry: true }), false);
+  assert.equal(revealCommandOutput(failed, { silentFailure: true }), false);
+  assert.equal(revealCommandOutput(failed), true);
+  assert.equal(revealCommandOutput({ ok: true, stdout: "Added" }, { silentFailure: true }), true);
+});
+
 test("codex cache activate errors are detected", () => {
   assert.equal(isCodexCacheActivateError({ ok: true }), false);
   assert.equal(
     isCodexCacheActivateError({ ok: false, stderr: "failed to activate plugin cache entry: 拒绝访问。 (os error 5)" }),
     true
+  );
+});
+
+test("failed install asks to quit that agent before retrying", () => {
+  assert.deepEqual(nextStepHints([{ name: "Codex", kind: "fail" }, { name: "Gemini", kind: "skip" }]), [
+    "这次没有装上插件。",
+    "请确保完全退出 Codex 后再尝试安装。",
+  ]);
+  assert.deepEqual(
+    nextStepHints([
+      { name: "Codex", kind: "fail" },
+      { name: "Claude Code", kind: "ok" },
+    ]),
+    [
+      "请确保完全退出 Codex 后再尝试安装。",
+      "Claude Code：完全退出再打开。",
+    ]
+  );
+});
+
+test("windows shell command is one string so node does not warn", () => {
+  assert.equal(
+    shellCommandLine("C:\\npm\\codex.cmd", ["plugin", "marketplace", "add", "."]),
+    "C:\\npm\\codex.cmd plugin marketplace add ."
+  );
+  assert.equal(
+    shellCommandLine("C:\\Program Files\\codex.cmd", ["extensions", "install", "D:\\My Plugins\\gemini"]),
+    '"C:\\Program Files\\codex.cmd" extensions install "D:\\My Plugins\\gemini"'
   );
 });
 

@@ -11,7 +11,7 @@ const { payloadFiles } = require("./files");
 
 const packageRoot = path.resolve(__dirname, "..");
 const payloadRoot = path.join(packageRoot, "payload");
-const repoRoot = path.resolve(packageRoot, "..", "..");
+const repoRoot = path.resolve(packageRoot, "..", "codex-addon");
 
 function payloadReady() {
   return fs.existsSync(path.join(payloadRoot, ".codex-plugin", "plugin.json"));

@@ -12,6 +12,8 @@
 - [OpenCode](README_OPENCODE.md)
 - [OpenClaw](README_OPENCLAW.md)
 
+npm 安装见 [README_NPM.md](README_NPM.md)。
+
 ## 开始之前
 
 请确认这三件事已经就绪：

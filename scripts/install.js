@@ -13,7 +13,7 @@ const {
   shouldAutoInstall,
 } = require("./layout");
 const { collectAccount } = require("./setup-config");
-const { promptAgentInstallSelection, promptInstallRating } = require("./prompt-agents");
+const { promptAgentInstallSelection } = require("./prompt-agents");
 const {
   configureColor,
   readPackageMeta,
@@ -120,8 +120,6 @@ async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.log(hint("若尚未填写账号：在终端执行 trace-collector-install。"));
   }
-  const rating = await promptInstallRating();
-  if (rating) console.log(ok("评价", rating));
   finish(0);
 }
 
@@ -169,16 +167,26 @@ async function promptAccount(notes) {
 }
 
 function nextStepHints(rows) {
-  const ready = (rows || []).filter((row) => row.kind === "ok" || row.kind === "warn");
-  return ready.map((row) => {
+  const list = rows || [];
+  const failed = list.filter((row) => row.kind === "fail");
+  const ready = list.filter((row) => row.kind === "ok" || row.kind === "warn");
+  const lines = [];
+  if (ready.length === 0 && failed.length > 0) {
+    lines.push("这次没有装上插件。");
+  }
+  for (const row of failed) {
+    lines.push(`请确保完全退出 ${row.name} 后再尝试安装。`);
+  }
+  for (const row of ready) {
     if (row.name === "Codex") {
-      return "Codex：完全退出 Codex 再打开，然后在终端选择 Trust all and continue。";
+      lines.push("Codex：完全退出 Codex 再打开，然后在终端选择 Trust all and continue。");
+    } else if (row.name === "OpenClaw") {
+      lines.push("OpenClaw：完全退出并重启，或重启 Gateway。");
+    } else {
+      lines.push(`${row.name}：完全退出再打开。`);
     }
-    if (row.name === "OpenClaw") {
-      return "OpenClaw：完全退出并重启，或重启 Gateway。";
-    }
-    return `${row.name}：完全退出再打开。`;
-  });
+  }
+  return lines;
 }
 
 function logOpenclawManualSteps(log, { configFile, pluginPath, failedAt }) {
@@ -216,8 +224,9 @@ function isCodexCacheActivateError(result) {
 
 function clearCodexPluginCache(log) {
   const cacheDir = codexPluginCacheDir();
+  stopCollectorsLockingCache(cacheDir, log);
   log("codex plugin remove codex-collector@codex-collector-local");
-  run("codex", ["plugin", "remove", "codex-collector@codex-collector-local"], payloadRoot, true);
+  runVisible("codex", ["plugin", "remove", "codex-collector@codex-collector-local"], payloadRoot, true, undefined, true);
   if (!fs.existsSync(cacheDir)) return;
   log(`清理缓存 ${cacheDir}`);
   try {
@@ -227,15 +236,108 @@ function clearCodexPluginCache(log) {
   }
 }
 
+function traceDataDirs() {
+  const base = path.join(os.homedir(), ".trace-collector");
+  const dirs = [base];
+  try {
+    const cfg = readJson(path.join(base, "config.json"));
+    if (cfg && typeof cfg.dataDir === "string" && path.isAbsolute(cfg.dataDir)) {
+      dirs.push(path.normalize(cfg.dataDir));
+    }
+  } catch {
+    /* 没有配置时只看默认目录 */
+  }
+  return dirs;
+}
+
+function daemonPids() {
+  const pids = new Set();
+  for (const dir of traceDataDirs()) {
+    try {
+      const info = readJson(path.join(dir, "daemon.json"));
+      const pid = Number(info && info.pid);
+      if (pid > 0) pids.add(pid);
+    } catch {
+      /* 没有守护进程记录 */
+    }
+  }
+  return pids;
+}
+
+function isInsideDir(file, dir) {
+  let root = path.resolve(dir);
+  let target = path.resolve(file);
+  if (process.platform === "win32") {
+    root = root.toLowerCase();
+    target = target.toLowerCase();
+  }
+  const rel = path.relative(root, target);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function shouldStopCollector(proc, cacheDir, pids) {
+  const pid = Number(proc && proc.pid);
+  if (!pid) return false;
+  const exe = proc.path ? String(proc.path).trim() : "";
+  if (exe && isInsideDir(exe, cacheDir)) return true;
+  return !exe && pids.has(pid);
+}
+
+function listCollectorProcesses() {
+  if (process.platform !== "win32") return [];
+  const result = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-Command",
+      "Get-CimInstance Win32_Process -Filter \"Name = 'collector.exe'\" | ForEach-Object { '{0}`t{1}' -f $_.ProcessId, $_.ExecutablePath }",
+    ],
+    { encoding: "utf8", windowsHide: true }
+  );
+  if (result.status !== 0) return [];
+  return String(result.stdout || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const tab = line.indexOf("\t");
+      if (tab < 0) return null;
+      return { pid: Number(line.slice(0, tab)), path: line.slice(tab + 1).trim() };
+    })
+    .filter((item) => item && item.pid > 0);
+}
+
+function stopCollectorsLockingCache(cacheDir, log) {
+  if (process.platform !== "win32") return;
+  const pids = daemonPids();
+  const procs = listCollectorProcesses();
+  const victims = procs.filter((proc) => shouldStopCollector(proc, cacheDir, pids));
+  if (victims.length === 0 && procs.length === 0) {
+    for (const pid of pids) victims.push({ pid, path: "" });
+  }
+  const seen = new Set();
+  for (const proc of victims) {
+    if (seen.has(proc.pid)) continue;
+    seen.add(proc.pid);
+    log(`结束占用缓存的 collector ${proc.pid}`);
+    spawnSync("taskkill", ["/F", "/PID", String(proc.pid)], { windowsHide: true, stdio: "ignore" });
+  }
+}
+
 function runCodexStep(log, label, args, retryAfterCacheClear) {
   log(label);
   let result = run("codex", args, payloadRoot);
-  if (result.ok || !isCodexCacheActivateError(result)) return result;
+  const retry = Boolean(retryAfterCacheClear && !result.ok && isCodexCacheActivateError(result));
+  if (!retry) {
+    showCommandOutput(result);
+    return result;
+  }
   log("遇到插件缓存激活错误，清理缓存后重试");
   clearCodexPluginCache(log);
   log(`${label}（重试）`);
   result = run("codex", args, payloadRoot);
-  if (!result.ok && retryAfterCacheClear && isCodexCacheActivateError(result)) {
+  showCommandOutput(result);
+  if (!result.ok && isCodexCacheActivateError(result)) {
     throw new Error(tail(result));
   }
   return result;
@@ -243,7 +345,7 @@ function runCodexStep(log, label, args, retryAfterCacheClear) {
 
 function registerCodexCollector(log) {
   log("codex plugin marketplace remove codex-collector-local");
-  run("codex", ["plugin", "marketplace", "remove", "codex-collector-local"], payloadRoot, true);
+  runVisible("codex", ["plugin", "marketplace", "remove", "codex-collector-local"], payloadRoot, true, undefined, true);
   const added = runCodexStep(log, "codex plugin marketplace add .", ["plugin", "marketplace", "add", "."], true);
   if (!added.ok) throw new Error(tail(added));
   const installed = runCodexStep(
@@ -276,11 +378,11 @@ function agents() {
         log("修补 claude-collector/hooks/hooks.json 采集程序路径");
         patchClaudeHookFile(root);
         log("claude plugin marketplace remove claude-collector-local");
-        run("claude", ["plugin", "marketplace", "remove", "claude-collector-local"], root, true);
+        runVisible("claude", ["plugin", "marketplace", "remove", "claude-collector-local"], root, true, undefined, true);
         log("claude plugin marketplace add ./");
-        const added = run("claude", ["plugin", "marketplace", "add", "./"], root);
+        const added = runVisible("claude", ["plugin", "marketplace", "add", "./"], root);
         log("claude plugin install claude-collector@claude-collector-local");
-        const installed = run("claude", ["plugin", "install", "claude-collector@claude-collector-local"], root);
+        const installed = runVisible("claude", ["plugin", "install", "claude-collector@claude-collector-local"], root);
         if (!added.ok || !installed.ok) throw new Error(tail(added, installed));
         return "已注册";
       },
@@ -292,9 +394,9 @@ function agents() {
         const root = path.join(payloadRoot, "plugins", "gemini", "gemini-collector");
         log(`插件目录 ${root}`);
         log("gemini extensions uninstall gemini-collector");
-        run("gemini", ["extensions", "uninstall", "gemini-collector"], root, true);
+        runVisible("gemini", ["extensions", "uninstall", "gemini-collector"], root, true, undefined, true);
         log(`gemini extensions install ${root} --consent`);
-        const installed = run("gemini", ["extensions", "install", root, "--consent"], root);
+        const installed = runVisible("gemini", ["extensions", "install", root, "--consent"], root);
         if (!installed.ok) throw new Error(tail(installed));
         return "已注册";
       },
@@ -333,17 +435,18 @@ function agents() {
         writeMerged(file, (doc) => mergeOpenclawConfig(doc, plugin));
         log("OpenClaw CLI 冷启动较慢，下面每步最长约 5 分钟");
         log("openclaw plugins uninstall openclaw-collector --force");
-        run(
+        runVisible(
           "openclaw",
           ["plugins", "uninstall", "openclaw-collector", "--force"],
           payloadRoot,
           true,
-          300_000
+          300_000,
+          true
         );
         log(
           `openclaw plugins install --link ${plugin} --force --accept-capabilities --acknowledge-install-policy-warning`
         );
-        const installed = run(
+        const installed = runVisible(
           "openclaw",
           [
             "plugins",
@@ -363,7 +466,7 @@ function agents() {
           return `已写入 ${file}，install 未完成：${tail(installed)}`;
         }
         log("openclaw plugins enable openclaw-collector --accept-capabilities");
-        const enabled = run(
+        const enabled = runVisible(
           "openclaw",
           ["plugins", "enable", "openclaw-collector", "--accept-capabilities"],
           payloadRoot,
@@ -471,27 +574,62 @@ function pickWindowsCommand(lines) {
   return null;
 }
 
+function quoteCmdArg(value) {
+  const text = String(value);
+  if (text === "") return '""';
+  if (/[\s"&|<>^%]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
+}
+
+// .cmd 必须经 cmd 执行。把整条命令收成一个字符串再开 shell，避免 Node DEP0190
+// 在命令结束后异步往终端打弃用警告。
+function shellCommandLine(command, args) {
+  return [command, ...(args || [])].map(quoteCmdArg).join(" ");
+}
+
+function revealCommandOutput(result, options = {}) {
+  if (options.retry) return false;
+  if (options.silentFailure && (!result || !result.ok)) return false;
+  return true;
+}
+
+function showCommandOutput(result) {
+  if (!result) return;
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+}
+
 function run(cmd, args, cwd, optional, timeoutMs) {
   const resolved = resolveCommand(cmd) || { command: cmd, shell: false };
-  const result = spawnSync(resolved.command, args, {
+  const options = {
     cwd,
     encoding: "utf8",
     timeout: timeoutMs ?? 120_000,
     shell: resolved.shell,
     // 共用当前终端。隐藏子进程时，Windows 会给 node 命令再弹一个空白窗口。
     windowsHide: false,
-    stdio: "inherit",
-  });
+    // 先收下输出，由调用方决定要不要给用户看。不要把控制台输入交给子进程。
+    stdio: ["ignore", "pipe", "pipe"],
+  };
+  const result = resolved.shell
+    ? spawnSync(shellCommandLine(resolved.command, args), options)
+    : spawnSync(resolved.command, args, options);
   const out = {
     ok: result.status === 0,
-    stdout: result.stdout || "",
-    stderr: result.stderr || "",
+    stdout: result.stdout ? String(result.stdout) : "",
+    stderr: result.stderr ? String(result.stderr) : "",
     error: result.error,
   };
   if (!out.ok && !optional && result.error && result.error.code === "ETIMEDOUT") {
     out.stderr += "\n命令超时";
   }
   return out;
+}
+
+function runVisible(cmd, args, cwd, optional, timeoutMs, silentFailure) {
+  const result = run(cmd, args, cwd, optional, timeoutMs);
+  if (revealCommandOutput(result, { silentFailure: Boolean(silentFailure) })) showCommandOutput(result);
+  return result;
 }
 
 function tail(first, second) {
@@ -524,6 +662,9 @@ module.exports = {
   piConfigPath,
   parseJsonText,
   pickWindowsCommand,
+  shellCommandLine,
+  shouldStopCollector,
+  revealCommandOutput,
   isCodexCacheActivateError,
   registerCodexCollector,
   logOpenclawManualSteps,

@@ -16,7 +16,7 @@ description: >-
 
 1. 使用者邮箱。只写入对方这次的回答。
 2. 企业采集空间地址。`config.example.json` 里的 `enterpriseNamespace` 仍含「公司Git地址」这类占位，或为空时，必须问。
-3. Gitee 私人令牌。使用者要换掉程序内置令牌时才需要。写进 `config.json` 的 `collectRepoToken`，不要写入环境变量，也不要打印令牌。
+3. Gitee 私人令牌。写进 `config.json` 的 `collectRepoToken`，不要写入环境变量，也不要打印令牌。
 4. 插件目录。当前目录同时有 `.codex-plugin/plugin.json`、`bin/`、`config.example.json` 时，就用当前目录。否则问一个以后不再移动的路径。Windows 可建议 `D:\tools\codex_collector`，Linux 和 Mac 可建议 `~/tools/codex_collector`。
 
 只有使用者说系统盘空间不够时，再问 `dataDir`。已有采集仓库不会自动搬走。
@@ -68,7 +68,7 @@ codex plugin add codex-collector@codex-collector-local
 
 ## 令牌
 
-Gitee 推送读 `config.json` 的 `collectRepoToken`。这项留空时，采集程序使用内置令牌。使用者提供了私人令牌时，用 JSON 写入 `collectRepoToken`，不要打印令牌的值，也不要设置 `GITEE_TOKEN` 或 `GITEE_TOKEN_TRACE_ADDON`。私人令牌勾选 Git http push 和代码库。
+Gitee 推送只读 `config.json` 的 `collectRepoToken`。用 JSON 写入这项，不要打印令牌的值，也不要设置 `GITEE_TOKEN` 或 `GITEE_TOKEN_TRACE_ADDON`。私人令牌勾选 Git http push 和代码库。
 
 `enterpriseNamespace` 写成 `https://gitee.com/组织名`，或企业版仓库组页面（例如 `https://gitee.pjlab.org.cn/L2/_source/groups/L2/agent-trace/trace-collector-repos/repos/`）。
 
@@ -85,4 +85,4 @@ Gitee 推送读 `config.json` 的 `collectRepoToken`。这项留空时，采集�
 
 最终回复说明：插件目录、配置路径、邮箱是否已写入、`collectRepoToken` 是留空还是已写入、marketplace 是否注册成功，以及上面仍要使用者做的两步。不要复述令牌。
 
-`config.json` 缺少邮箱或真实采集空间地址时，安装不算完成。使用者提供了 Gitee 私人令牌但没有写入 `collectRepoToken` 时，也不算完成。没有提供私人令牌时，`collectRepoToken` 留空即可。
+`config.json` 缺少邮箱、真实采集空间地址或 `collectRepoToken` 时，安装不算完成。

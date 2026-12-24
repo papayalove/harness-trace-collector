@@ -51,3 +51,49 @@ test("collection retries until both checks pass", async () => {
   assert.equal(doc.collectRepoToken, "repo-token");
   assert.equal(identityTries, 2);
 });
+
+test("gitee token failure prints the response reason", async () => {
+  const answers = ["user@example.com", "good-token", "bad-repo-token", "", "repo-token"];
+  const lines = [];
+  const doc = await collectAccount(
+    {},
+    async () => answers.shift() ?? "",
+    async (url) => {
+      if (String(url).includes("/v1/identity/verify")) return { ok: true };
+      if (String(url).includes("access_token=repo-token")) return { ok: true, status: 200 };
+      return {
+        ok: false,
+        status: 401,
+        text: async () => '{"message":"401 Unauthorized access_token=bad-repo-token"}',
+      };
+    },
+    (line) => lines.push(line)
+  );
+  assert.equal(doc.collectRepoToken, "repo-token");
+  const printed = lines.join("\n");
+  assert.match(printed, /HTTP 401/);
+  assert.match(printed, /401 Unauthorized/);
+  assert.equal(printed.includes("bad-repo-token"), false);
+});
+
+test("gitee token network failure prints the thrown reason", async () => {
+  const answers = ["user@example.com", "good-token", "repo-token", "", "repo-token"];
+  const lines = [];
+  let tries = 0;
+  await collectAccount(
+    {},
+    async () => answers.shift() ?? "",
+    async (url) => {
+      if (String(url).includes("/v1/identity/verify")) return { ok: true };
+      tries += 1;
+      if (tries === 1) {
+        const err = new Error("fetch failed");
+        err.cause = { code: "ENOTFOUND" };
+        throw err;
+      }
+      return { ok: true, status: 200 };
+    },
+    (line) => lines.push(line)
+  );
+  assert.match(lines.join("\n"), /fetch failed: ENOTFOUND/);
+});

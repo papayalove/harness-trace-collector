@@ -8,7 +8,7 @@
       "name": "claude-collector",
       "source": "./claude-collector",
       "description": "按轮次把项目快照和对话提交到企业采集仓库",
-      "version": "0.2.9",
+      "version": "0.2.10",
       "category": "Developer Tools"
     }
   ]

@@ -68,14 +68,54 @@ async function verifyTraceToken(server, token, fetchImpl) {
   if (!response.ok) throw new Error("身份校验失败");
 }
 
+function redactToken(text, token) {
+  let out = String(text || "");
+  const secret = String(token || "").trim();
+  if (secret) out = out.split(secret).join("***");
+  return out.replace(/access_token=[^&\s]+/gi, "access_token=***");
+}
+
+function errorDetail(err, token) {
+  const parts = [];
+  if (err && err.name === "AbortError") parts.push("请求超时");
+  const message = err && err.message ? String(err.message) : String(err || "");
+  if (message && !parts.includes(message)) parts.push(message);
+  const cause = err && err.cause;
+  if (cause) {
+    const causeText = String(cause.code || cause.message || cause);
+    if (causeText && !parts.includes(causeText)) parts.push(causeText);
+  }
+  return redactToken(parts.join(": "), token);
+}
+
+async function responseBody(response) {
+  if (!response || typeof response.text !== "function") return "";
+  return String(await response.text()).trim();
+}
+
 async function verifyRepoToken(namespace, token, fetchImpl) {
   const check = giteeCheck(namespace, token);
-  const response = await fetchImpl(check.url, {
-    method: "GET",
-    headers: check.headers,
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error("连不上默认 Gitee 仓库");
+  let response;
+  try {
+    response = await fetchImpl(check.url, {
+      method: "GET",
+      headers: check.headers,
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (err) {
+    throw new Error(errorDetail(err, token));
+  }
+  if (!response.ok) {
+    let body = "";
+    try {
+      body = await responseBody(response);
+    } catch (err) {
+      body = errorDetail(err, token);
+    }
+    const status = response.status ? "HTTP " + response.status : "请求失败";
+    const detail = redactToken(body, token);
+    throw new Error(detail ? status + ": " + detail : status);
+  }
 }
 
 function withAccount(doc, email, traceToken, collectRepoToken) {
@@ -127,8 +167,9 @@ async function collectAccount(doc, ask, fetchImpl, onActivity) {
       note(activity("正在校验 collectRepoToken…"));
       await verifyRepoToken(namespace, collectRepoToken, fetchImpl);
       break;
-    } catch {
-      await ask(hint("连不上默认 Gitee 仓库，请重新填写 collectRepoToken（回车继续）"));
+    } catch (err) {
+      note(activity(errorDetail(err, collectRepoToken)));
+      await ask(hint("collectRepoToken 校验失败，请重新填写（回车继续）"));
     }
   }
   return withAccount(doc, email, traceToken, collectRepoToken);
@@ -153,6 +194,7 @@ module.exports = {
   giteeCheck,
   verifyTraceToken,
   verifyRepoToken,
+  redactToken,
   withAccount,
   collectAccount,
 };
